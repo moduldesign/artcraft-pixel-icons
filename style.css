@@ -23,3 +23,19 @@ footer {
 }
 footer a, footer span { display: inline-flex; align-items: center; gap: 6px; }
 footer svg { width: 16px; height: 16px; flex: none; }
+
+.icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 24px 12px;
+}
+.icons li { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 0.8125rem; text-align: center; }
+.icons img { display: block; width: 96px; height: 96px; }
+.intro { max-width: 680px; line-height: 1.5; margin: 24px 0 0; }
+.readme { margin-top: 24px; line-height: 1.5; }
+.readme p { max-width: 680px; }
+.readme .list { list-style: disc; padding-left: 1.25em; }
+.readme table { border-collapse: collapse; font-size: 0.875rem; }
+.readme th, .readme td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid #eee; }
+.readme pre, .readme code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8125rem; }
+.readme pre { background: #f4f4f4; padding: 12px 16px; overflow-x: auto; }
