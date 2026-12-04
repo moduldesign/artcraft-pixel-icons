@@ -161,6 +161,10 @@ install_icons() {
     command -v magick >/dev/null && magick=1
     (( magick )) || echo "magick not found: installing SVGs only."
 
+    # Take our own icons (from the store as it is now) out of hicolor first,
+    # so a changed icon is never mistaken for an original and backed up.
+    remove_own_icons
+
     echo "Downloading icons ..."
     TMP="$(mktemp -d)"
     trap 'rm -rf "$TMP"' EXIT
@@ -173,7 +177,8 @@ install_icons() {
             fetch "png/${mode}mode/$name.png" "$TMP/$name.png"
             for s in "${SIZES[@]}"; do
                 mkdir -p "$TMP/$mode/${s}x${s}/apps"
-                magick "$TMP/$name.png" -filter Box -resize "${s}x${s}" "$TMP/$mode/${s}x${s}/apps/$id.png"
+                magick "$TMP/$name.png" -filter Box -resize "${s}x${s}" -strip \
+                    -define png:exclude-chunks=date,time "$TMP/$mode/${s}x${s}/apps/$id.png"
             done
         done
         rm -rf "${STORE:?}/$mode"
@@ -224,6 +229,24 @@ restore() {
     echo "Original icons restored, watcher stopped."
 }
 
+remove_own_icons() {
+    local entry f
+    for entry in "${APPS[@]}"; do
+        for f in "$ICONS"/*/apps/"${entry##*:}".{png,svg}; do
+            [[ -e "$f" ]] && is_pixel_icon "$f" "${f#"$ICONS"/}" && rm -f "$f"
+        done
+    done
+    return 0
+}
+
+is_pixel_icon() {  # is_pixel_icon <file> <path relative to hicolor>
+    local v
+    for v in light dark; do
+        cmp -s "$1" "$STORE/$v/$2" && return 0
+    done
+    return 1
+}
+
 apply() {
     local variant="${VARIANT:-light}" src id f rel new dst changed=0
     src="$STORE/$variant"
@@ -238,7 +261,8 @@ apply() {
             [[ -e "$f" ]] || continue
             rel="${f#"$ICONS"/}"
             # Back up the original once, before anything is overwritten.
-            if [[ ! -e "$BACKUP/$rel" ]] && ! cmp -s "$f" "$src/$rel"; then
+            # Never back up a pixel icon (light or dark) as an original.
+            if [[ ! -e "$BACKUP/$rel" ]] && ! is_pixel_icon "$f" "$rel"; then
                 mkdir -p "$BACKUP/$(dirname "$rel")"
                 cp -a "$f" "$BACKUP/$rel"
             fi
