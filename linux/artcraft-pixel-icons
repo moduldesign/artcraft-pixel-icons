@@ -165,8 +165,10 @@ apply() {
 
     for entry in "${APPS[@]}"; do
         id="${entry##*:}"
-        # Only touch apps that are installed (have icons of their own).
-        compgen -G "$ICONS/*/apps/$id.*" >/dev/null || continue
+        # Only touch apps that are installed: they have icons of their own,
+        # or originals in the backup (when our icons were just taken out).
+        compgen -G "$ICONS/*/apps/$id.*" >/dev/null \
+            || compgen -G "$BACKUP/*/apps/$id.*" >/dev/null || continue
 
         for f in "$ICONS"/*/apps/"$id".{png,svg}; do
             [[ -e "$f" ]] || continue

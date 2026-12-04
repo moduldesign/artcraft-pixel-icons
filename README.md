@@ -9,8 +9,6 @@
 - [Files](#files)
 - [Linux](#linux)
 - [MacOS](#macos)
-- [Recolouring](#recolouring)
-- [Editing and building](#editing-and-building)
 
 ## About
 
