@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# ArtCraft Pixel Icons for Linux
+# https://github.com/moduldesign/artcraft-pixel-icons  (CC0)
+#
+# Replaces the icons of the ArtCraft apps with the pixel icons and keeps
+# them after app updates: a systemd watcher runs this script again whenever
+# an update writes its own icons back.
+#
+#   artcraft-pixel-icons install         download icons (light mode), set up watcher
+#   artcraft-pixel-icons install dark    the same with the dark mode icons
+#   artcraft-pixel-icons restore         original icons back, watcher off
+#   artcraft-pixel-icons                 apply again (the watcher does this)
+#
+# Needs: curl or wget. Optional: ImageMagick (magick) for the PNG sizes;
+# without it only the SVGs are installed, which most desktops show as well.
+
+set -euo pipefail
+
+BASE_URL="https://raw.githubusercontent.com/moduldesign/artcraft-pixel-icons/main"
+STORE="$HOME/.local/share/artcraft-pixel-icons"
+ICONS="$HOME/.local/share/icons/hicolor"
+BACKUP="$STORE/original-backup"
+UNITS="$HOME/.config/systemd/user"
+SIZES=(16 24 32 48 64 128 256 512)
+
+# file name in the repo : icon name in the app's .desktop file (Icon=...)
+# If an app uses another icon name, change it here.
+APPS=(
+    anicraft:ai.storyteller.anicraft
+    artcraft-launcher:ai.storyteller.artcraft-launcher
+    cadcraft:ai.storyteller.cadcraft
+    craftanything:ai.storyteller.craftanything
+    deckcraft:ai.storyteller.deckcraft
+    designcraft:ai.storyteller.designcraft
+    effectcraft:ai.storyteller.effectcraft
+    figcraft:ai.storyteller.figcraft
+    filmcraft:ai.storyteller.filmcraft
+    gridcraft:ai.storyteller.gridcraft
+    lightcraft:ai.storyteller.lightcraft
+    mailcraft:ai.storyteller.mailcraft
+    materialcraft:ai.storyteller.materialcraft
+    pdfcraft:ai.storyteller.pdfcraft
+    photocraft:ai.storyteller.photocraft
+    solidcraft:io.tangencylabs.solidcraft
+    soundcraft:ai.storyteller.soundcraft
+    texturecraft:ai.storyteller.texturecraft
+    vectorcraft:ai.storyteller.vectorcraft
+    wordcraft:ai.storyteller.wordcraft
+)
+
+update_cache() {
+    gtk-update-icon-cache -f -t -q "$ICONS" 2>/dev/null || true
+    update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
+}
+
+fetch() {  # fetch <repo path> <target file>
+    if [[ -n "${ICON_SOURCE:-}" ]]; then   # local copy of the repo, for testing
+        cp "$ICON_SOURCE/$1" "$2"
+    elif command -v curl >/dev/null; then
+        curl -fsSL "$BASE_URL/$1" -o "$2"
+    else
+        wget -q "$BASE_URL/$1" -O "$2"
+    fi
+}
+
+install_icons() {
+    local variant="${1:-light}" mode name id s
+    [[ "$variant" == light || "$variant" == dark ]] || { echo "usage: $0 install [light|dark]" >&2; exit 1; }
+    command -v curl >/dev/null || command -v wget >/dev/null || [[ -n "${ICON_SOURCE:-}" ]] \
+        || { echo "Needs curl or wget." >&2; exit 1; }
+    local magick=0
+    command -v magick >/dev/null && magick=1
+    (( magick )) || echo "magick not found: installing SVGs only."
+
+    # Take our own icons (from the store as it is now) out of hicolor first,
+    # so a changed icon is never mistaken for an original and backed up.
+    remove_own_icons
+
+    echo "Downloading icons ..."
+    TMP="$(mktemp -d)"
+    trap 'rm -rf "$TMP"' EXIT
+    for mode in light dark; do
+        mkdir -p "$TMP/$mode/scalable/apps"
+        for entry in "${APPS[@]}"; do
+            name="${entry%%:*}"; id="${entry##*:}"
+            fetch "svg/${mode}mode/$name.svg" "$TMP/$mode/scalable/apps/$id.svg"
+            (( magick )) || continue
+            fetch "png/${mode}mode/$name.png" "$TMP/$name.png"
+            for s in "${SIZES[@]}"; do
+                mkdir -p "$TMP/$mode/${s}x${s}/apps"
+                magick "$TMP/$name.png" -filter Box -resize "${s}x${s}" -strip \
+                    -define png:exclude-chunks=date,time "$TMP/$mode/${s}x${s}/apps/$id.png"
+            done
+        done
+        rm -rf "${STORE:?}/$mode"
+        mkdir -p "$STORE"
+        cp -r "$TMP/$mode" "$STORE/$mode"
+    done
+
+    # The script itself goes to ~/.local/bin, the watcher calls it from there.
+    local self; self="$(readlink -f "$0")"
+    mkdir -p "$HOME/.local/bin" "$UNITS"
+    [[ "$self" == "$HOME/.local/bin/artcraft-pixel-icons" ]] \
+        || install -m 755 "$self" "$HOME/.local/bin/artcraft-pixel-icons"
+
+    cat > "$UNITS/artcraft-pixel-icons.service" <<UNIT
+[Unit]
+Description=Apply the ArtCraft pixel icons
+
+[Service]
+Type=oneshot
+Environment=VARIANT=$variant
+# wait a moment so a running update can finish writing
+ExecStartPre=/usr/bin/sleep 3
+ExecStart=%h/.local/bin/artcraft-pixel-icons
+UNIT
+    {
+        printf '[Unit]\nDescription=Put the ArtCraft pixel icons back after app updates\n\n[Path]\n'
+        printf 'PathChanged=%%h/.local/share/applications\n'
+        printf 'PathChanged=%%h/.local/share/icons/hicolor\n'
+        for s in 16x16 24x24 32x32 48x48 64x64 128x128 180x180 256x256 512x512 scalable; do
+            printf 'PathChanged=%%h/.local/share/icons/hicolor/%s/apps\n' "$s"
+        done
+        printf '\n[Install]\nWantedBy=default.target\n'
+    } > "$UNITS/artcraft-pixel-icons.path"
+
+    systemctl --user daemon-reload
+    systemctl --user enable --now artcraft-pixel-icons.path
+    VARIANT="$variant" apply
+    echo "Done ($variant). The icons now come back by themselves after app updates."
+}
+
+restore() {
+    systemctl --user disable --now artcraft-pixel-icons.path 2>/dev/null || true
+    for entry in "${APPS[@]}"; do
+        rm -f "$ICONS"/*/apps/"${entry##*:}".{png,svg}
+    done
+    [[ -d "$BACKUP" ]] && cp -a "$BACKUP"/. "$ICONS"/
+    update_cache
+    echo "Original icons restored, watcher stopped."
+}
+
+remove_own_icons() {
+    local entry f
+    for entry in "${APPS[@]}"; do
+        for f in "$ICONS"/*/apps/"${entry##*:}".{png,svg}; do
+            [[ -e "$f" ]] && is_pixel_icon "$f" "${f#"$ICONS"/}" && rm -f "$f"
+        done
+    done
+    return 0
+}
+
+is_pixel_icon() {  # is_pixel_icon <file> <path relative to hicolor>
+    local v
+    for v in light dark; do
+        cmp -s "$1" "$STORE/$v/$2" && return 0
+    done
+    return 1
+}
+
+apply() {
+    local variant="${VARIANT:-light}" src id f rel new dst changed=0
+    src="$STORE/$variant"
+    [[ -d "$src" ]] || { echo "No icons in $src, run: $0 install" >&2; exit 1; }
+
+    for entry in "${APPS[@]}"; do
+        id="${entry##*:}"
+        # Only touch apps that are installed (have icons of their own).
+        compgen -G "$ICONS/*/apps/$id.*" >/dev/null || continue
+
+        for f in "$ICONS"/*/apps/"$id".{png,svg}; do
+            [[ -e "$f" ]] || continue
+            rel="${f#"$ICONS"/}"
+            # Back up the original once, before anything is overwritten.
+            # Never back up a pixel icon (light or dark) as an original.
+            if [[ ! -e "$BACKUP/$rel" ]] && ! is_pixel_icon "$f" "$rel"; then
+                mkdir -p "$BACKUP/$(dirname "$rel")"
+                cp -a "$f" "$BACKUP/$rel"
+            fi
+            # Sizes an update creates that are not in the store
+            # (e.g. 180x180): delete, so no old icon slips through.
+            if [[ ! -e "$src/$rel" ]]; then
+                rm -f "$f"; changed=1
+            fi
+        done
+
+        # Copy the pixel icons in all sizes, only if they differ.
+        while IFS= read -r -d '' new; do
+            rel="${new#"$src"/}"
+            dst="$ICONS/$rel"
+            if ! cmp -s "$new" "$dst"; then
+                mkdir -p "$(dirname "$dst")"
+                cp "$new" "$dst"; changed=1
+            fi
+        done < <(find "$src" -type f -name "$id.*" -print0)
+    done
+
+    if (( changed )); then
+        update_cache
+        echo "Pixel icons ($variant) applied."
+    fi
+}
+
+case "${1:-}" in
+    install) install_icons "${2:-light}" ;;
+    restore) restore ;;
+    "")      apply ;;
+    *)       sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
