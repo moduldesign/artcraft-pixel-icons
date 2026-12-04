@@ -61,24 +61,6 @@ The PNGs are 1024 × 1024 px, the size macOS, Windows and Linux all use for thei
 
 Most Linux desktops take app icons from `~/.local/share/icons/hicolor`. You can copy the icons there yourself, but every app update writes its own icons back. The script [`linux/artcraft-pixel-icons`](linux/artcraft-pixel-icons) fixes that: it downloads the icons, copies them over the app icons in all sizes, keeps a backup of the originals and sets up a systemd watcher. When an update changes the icons, the watcher runs the script again, so the pixel icons come back by themselves.
 
-Install in one go:
-
-```sh
-mkdir -p ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/moduldesign/artcraft-pixel-icons/main/linux/artcraft-pixel-icons -o ~/.local/bin/artcraft-pixel-icons
-chmod +x ~/.local/bin/artcraft-pixel-icons
-~/.local/bin/artcraft-pixel-icons install        # light mode
-~/.local/bin/artcraft-pixel-icons install dark   # or dark mode
-```
-
-Or copy the script below into a file, make it runnable with `chmod +x` and run it with `install`.
-
-| Command                               | What it does                                    |
-| ------------------------------------- | ----------------------------------------------- |
-| `artcraft-pixel-icons install`        | download the icons (light mode), start watcher  |
-| `artcraft-pixel-icons install dark`   | the same with the dark mode icons               |
-| `artcraft-pixel-icons restore`        | original icons back, watcher off                |
-
 ## MacOS
 
 Open the PNG in Preview, choose *Edit → Select All* and *Edit → Copy*. In Finder, select the app in *Applications*, press `⌘ I`, click the small icon at the top left of the info window and press `⌘ V`. Then run `killall Dock` in Terminal if the Dock still shows the old icon.
